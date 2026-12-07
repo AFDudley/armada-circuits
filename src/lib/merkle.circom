@@ -24,8 +24,17 @@ template MerkleTreeProof(depth) {
 
   signal output root;
 
-  // Decompose path indices into individual bits
-  component idxBits = Num2Bits(depth);
+  assert(depth < 254);
+
+  // Decompose path indices into individual bits. Num2Bits_strict (rather
+  // than plain Num2Bits(depth)) range-checks the full 254-bit
+  // decomposition against the field prime via AliasCheck, so this stays
+  // sound even though `depth` is a template parameter circomspect's
+  // constant propagation can't bound from this file alone — see
+  // https://github.com/trailofbits/circomspect/blob/main/doc/analysis_passes.md#non-strict-binary-conversion.
+  // Only the low `depth` bits are used; `assert` above guarantees they
+  // exist in the strict decomposition's fixed 254-element output.
+  component idxBits = Num2Bits_strict();
   idxBits.in <== pathIndices;
 
   // Chain of hashes from leaf to root

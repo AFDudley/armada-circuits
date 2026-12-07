@@ -80,6 +80,34 @@ def read_ptau_power(path):
         return power
 
 
+def read_zkey_contribution_count(path):
+    """Reads the number of Phase-2 contributions recorded in a .zkey's MPC
+    params section (type 10), per snarkjs zkey_utils.js readMPCParams: the
+    section holds a 64-byte circuit-hash digest followed by a ULE32
+    contribution count. zkey_new.js writes this section with count 0 for
+    the bare coordinator setup (0000.zkey); each zkey_contribute.js run
+    appends one contribution and increments it — so this is the real,
+    cryptographically-recorded count, not an index inferred from a
+    filename."""
+    with open(path, "rb") as f:
+        magic = f.read(4)
+        if magic != b"zkey":
+            raise ValueError(f"not a zkey file (bad magic): {path}")
+        _version, num_sections = struct.unpack("<II", f.read(8))
+        section_pos = None
+        for _ in range(num_sections):
+            section_type, section_size = struct.unpack("<IQ", f.read(12))
+            if section_type == 10:
+                section_pos = f.tell()
+                break
+            f.seek(section_size, 1)
+        if section_pos is None:
+            raise ValueError(f"no MPC params section (10) in {path}")
+        f.seek(section_pos + 64)  # skip csHash
+        (count,) = struct.unpack("<I", f.read(4))
+        return count
+
+
 def run(cmd, env=None, cwd=ROOT):
     # Send the child's stdout to our stderr so this mode's only stdout is its final
     # emit() JSON. snarkjs and the ceremony scripts log verbosely to stdout, and the
@@ -243,12 +271,21 @@ def mode_prove_verify(args):
         ]
     )
     observations = json.loads(proof_result.stdout.strip().splitlines()[-1])
+    # Inspect the real zkey's recorded contribution count rather than
+    # trust the filename/pipeline shape — fail closed (raise) if the
+    # count can't be read or shows no contribution on top of the bare
+    # coordinator setup (0000.zkey has count 0; see
+    # read_zkey_contribution_count).
+    contribution_count = read_zkey_contribution_count(zkey)
+    if contribution_count < 1:
+        raise RuntimeError(
+            f"{zkey} has {contribution_count} recorded contributions; "
+            "expected at least 1"
+        )
     emit(
         {
             "proof_verified": bool(observations.get("verified")),
-            # The zkey proved against above is contribution #1 (0001.zkey),
-            # not the bare coordinator setup (0000.zkey) — see run_pipeline.
-            "key_is_contributed": True,
+            "key_is_contributed": contribution_count >= 1,
         }
     )
 

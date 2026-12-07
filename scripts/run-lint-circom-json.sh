@@ -4,10 +4,7 @@ set -uo pipefail
 # Acceptance probe for arx-aa4 clause c8: the new owned circuits pass the
 # repo's circom lint (circomspect). Scoped to the files this task adds,
 # matching the clause's "proves" statement ("the new circuits pass the
-# repo's lint") rather than the whole tree — src/lib/merkle.circom carries
-# one pre-existing, unrelated circomspect warning that predates this task
-# and that scripts/compile.sh's own "lint:circom" npm script already
-# tolerates via its trailing `|| true`.
+# repo's lint") rather than the whole tree.
 # Emits one stdout_json object; judges nothing itself.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

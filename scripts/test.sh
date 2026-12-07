@@ -11,8 +11,14 @@ cd "$ROOT"
 echo "Running static analysis..."
 npm run lint:circom
 
-echo "Running tests..."
-# Placeholder: once tests exist, run them here.
-# npx mocha tests/**/*.test.ts
+echo "Compiling circuit shapes..."
+# Uses the repo's own circom2 (installed by npm ci), not a global "circom"
+# on PATH -- same convention as scripts/check-owned-build.sh.
+export CIRCOM_BIN="$ROOT/node_modules/.bin/circom2"
+bash scripts/compile.sh
 
-echo "No tests implemented yet."
+echo "Generating dev trusted setup..."
+bash scripts/setup-dev.sh
+
+echo "Running circuit tests..."
+node tests/run-all.js
