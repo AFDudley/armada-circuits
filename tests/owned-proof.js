@@ -4,18 +4,33 @@
  * Usage:
  *   node tests/owned-proof.js --shape transact-owned-1x2 --case base
  *   node tests/owned-proof.js --shape transact-owned-1x2 --case different-owner
+ *   node tests/owned-proof.js --shape transact-owned-1x2 --case tamper-ownerfield
  *   node tests/owned-proof.js --shape transact-owned-1x2 --case base \
  *     --zkey <path> --vkey <path>   # prove against a supplied key instead
  *                                    # of this file's own dev setup
  *
  * Case "base" proves one witness and checks the proof verifies, that the
- * circuit's npk output matches Poseidon(ownerField, random), and that its
- * nullifier output matches Poseidon(ownerField, leafIndex) — both computed
- * independently in JavaScript. The nullifier binds to ownerField alone, so
- * no other witness input can change it (double-spend protection).
+ * circuit's internal npk signal matches Poseidon(ownerField, random), and
+ * that its public nullifier matches Poseidon(ownerField, leafIndex) — both
+ * computed independently in JavaScript. npk is read from the full witness
+ * (via snarkjs wtns.calculate + the compiled .sym witness-index map), not
+ * from publicSignals: npk is a private witness signal, not a public
+ * output — see the public-signal-layout note at the top of
+ * src/operations/TransactOwned.circom. The nullifier binds to ownerField
+ * alone, so no other witness input can change it (double-spend
+ * protection).
  *
  * Case "different-owner" proves two witnesses that differ only in owner,
  * and checks they produce two different npk values.
+ *
+ * Case "tamper-ownerfield" proves one witness honestly, confirms the real
+ * proof verifies, then re-verifies the SAME proof against publicSignals
+ * with a different owner spliced into the ownerField slot (the last
+ * public signal — see the N+M+3 layout note in TransactOwned.circom) and
+ * confirms that verification now fails. This is the on-chain-shaped
+ * attack: an attacker cannot take someone else's valid transactOwned proof
+ * and replay it claiming a different ownerField, because ownerField has a
+ * real (nonzero) R1CS coefficient through the npk/nullifier derivations.
  *
  * Prints exactly one JSON object to stdout; judges nothing itself.
  */
@@ -40,70 +55,161 @@ function parseArgs(argv) {
   return args;
 }
 
-function buildOwnedWitness({ poseidon, m, owner, random, boundParamsHash }) {
+/**
+ * Builds a shared Merkle tree over `n` real input leaves (positions 0..n-1)
+ * by merging them pairwise up to their smallest covering subtree, then
+ * chaining upward with a fixed "0" filler sibling for the remaining
+ * levels — the same convention the original single-input (n=1) witness
+ * used (hash2(leaf, "0") sixteen times), generalized so n>1 inputs can
+ * share one root. Not a semantically "real" sparse Merkle tree (the
+ * filler isn't a true empty-subtree hash), but the circuit only checks
+ * internal consistency between the public root and each input's own
+ * leaf+path, so this is sufficient for a test witness.
+ */
+function buildSparseMerkleRootAndPaths({ hash2, leaves, depth }) {
+  const n = leaves.length;
+  let levelLen = 1;
+  while (levelLen < n) levelLen *= 2;
+  const level = leaves.slice();
+  while (level.length < levelLen) level.push("0");
+
+  const nodeLevels = [level];
+  let cur = level;
+  while (cur.length > 1) {
+    const next = [];
+    for (let i = 0; i < cur.length; i += 2) {
+      next.push(hash2(cur[i], cur[i + 1]));
+    }
+    nodeLevels.push(next);
+    cur = next;
+  }
+  const smallDepth = nodeLevels.length - 1;
+
+  let node = nodeLevels[smallDepth][0];
+  for (let L = smallDepth; L < depth; L++) {
+    node = hash2(node, "0");
+  }
+  const root = node;
+
+  const paths = [];
+  for (let i = 0; i < n; i++) {
+    const pathElements = [];
+    let idx = i;
+    for (let L = 0; L < smallDepth; L++) {
+      const arr = nodeLevels[L];
+      const siblingIdx = idx % 2 === 0 ? idx + 1 : idx - 1;
+      pathElements.push(arr[siblingIdx]);
+      idx = Math.floor(idx / 2);
+    }
+    for (let L = smallDepth; L < depth; L++) {
+      pathElements.push("0");
+    }
+    paths.push({ pathElements, leafIndex: i });
+  }
+
+  return { root, paths };
+}
+
+function buildOwnedWitness({ poseidon, n, m, owner, random, boundParamsHash }) {
   const F = poseidon.F;
   const hash2 = (a, b) => F.toString(poseidon([a, b]));
   const hash3 = (a, b, c) => F.toString(poseidon([a, b, c]));
 
   const token = "999";
-  const leafIndex = "0";
-  const valueIn = "1000";
-
-  const npk = hash2(owner, random);
-  const leaf = hash3(npk, token, valueIn);
-
   const DEPTH = 16;
-  let levelHash = leaf;
-  for (let i = 0; i < DEPTH; i++) {
-    levelHash = hash2(levelHash, "0");
-  }
-  const merkleRoot = levelHash;
+  const TOTAL_VALUE = "1000";
 
-  const nullifier = hash2(owner, leafIndex);
+  const randomIn = [];
+  const valueIn = [];
+  const npkIn = [];
+  const leaves = [];
+  for (let i = 0; i < n; i++) {
+    // index 0 uses `random` directly so n=1 shapes keep the exact npk/leaf
+    // formula the base case has always checked; i>=1 derives distinct
+    // randomness so multi-input shapes don't reuse one note's npk.
+    const r = i === 0 ? random : hash2(random, String(i));
+    const v = i === 0 ? TOTAL_VALUE : "0";
+    const npk_i = hash2(owner, r);
+    randomIn.push(r);
+    valueIn.push(v);
+    npkIn.push(npk_i);
+    leaves.push(hash3(npk_i, token, v));
+  }
+
+  const { root: merkleRoot, paths } = buildSparseMerkleRootAndPaths({
+    hash2,
+    leaves,
+    depth: DEPTH,
+  });
+
+  const nullifiers = [];
+  for (let i = 0; i < n; i++) {
+    nullifiers.push(hash2(owner, String(i)));
+  }
 
   const npkOut = [];
   const valueOut = [];
   const commitmentsOut = [];
   for (let j = 0; j < m; j++) {
     const npkOutJ = hash2(String(2000 + j), "1");
-    const valueOutJ = j === 0 ? valueIn : "0";
+    const valueOutJ = j === 0 ? TOTAL_VALUE : "0";
     npkOut.push(npkOutJ);
     valueOut.push(valueOutJ);
     commitmentsOut.push(hash3(npkOutJ, token, valueOutJ));
   }
 
+  const pathElements = [];
+  const leavesIndices = [];
+  for (let i = 0; i < n; i++) {
+    pathElements.push(...paths[i].pathElements);
+    leavesIndices.push(String(paths[i].leafIndex));
+  }
+
   const input = {
     merkleRoot,
     boundParamsHash,
-    nullifiers: [nullifier],
+    nullifiers,
     commitmentsOut,
     ownerField: owner,
     token,
-    randomIn: [random],
-    valueIn: [valueIn],
-    pathElements: new Array(DEPTH).fill("0"),
-    leavesIndices: [leafIndex],
+    randomIn,
+    valueIn,
+    pathElements,
+    leavesIndices,
     npkOut,
     valueOut,
   };
 
-  return { input, npkExpected: npk, nullifierExpected: nullifier };
+  return { input, npkExpected: npkIn[0], nullifierExpected: nullifiers[0] };
 }
 
-async function proveAndGetNpk({ paths, zkeyPath, poseidon, m, owner, random }) {
+async function proveAndGetNpk({
+  paths,
+  zkeyPath,
+  poseidon,
+  n,
+  m,
+  owner,
+  random,
+}) {
   const { input, npkExpected, nullifierExpected } = buildOwnedWitness({
     poseidon,
+    n,
     m,
     owner,
     random,
     boundParamsHash: "555",
   });
 
-  const { proof, publicSignals } = await snarkjs.groth16.fullProve(
-    input,
-    paths.wasm,
-    zkeyPath,
-  );
+  // Compute the full witness once (in memory) and prove from it directly,
+  // rather than snarkjs.groth16.fullProve (which only returns publicSignals
+  // — npk and nullifier derivation are private signals now, not public
+  // outputs; see the module doc comment above).
+  const wtns = { type: "mem" };
+  await snarkjs.wtns.calculate(input, paths.wasm, wtns);
+  const fullWitness = await snarkjs.wtns.exportJson(wtns);
+
+  const { proof, publicSignals } = await snarkjs.groth16.prove(zkeyPath, wtns);
 
   const symMap = parseSym(paths.sym);
   const npkWitnessIdx = symMap.get(`main.npk[0]`);
@@ -114,16 +220,15 @@ async function proveAndGetNpk({ paths, zkeyPath, poseidon, m, owner, random }) {
   if (nullifierWitnessIdx === undefined) {
     throw new Error(`main.nullifiers[0] not found in ${paths.sym}`);
   }
-  // publicSignals excludes the constant-1 signal at witness index 0.
-  const npkFromProof = publicSignals[npkWitnessIdx - 1];
-  const nullifierFromProof = publicSignals[nullifierWitnessIdx - 1];
+  const npkFromWitness = fullWitness[npkWitnessIdx].toString();
+  const nullifierFromWitness = fullWitness[nullifierWitnessIdx].toString();
 
   return {
     proof,
     publicSignals,
-    npkFromProof,
+    npkFromWitness,
     npkExpected,
-    nullifierFromProof,
+    nullifierFromWitness,
     nullifierExpected,
   };
 }
@@ -131,7 +236,7 @@ async function proveAndGetNpk({ paths, zkeyPath, poseidon, m, owner, random }) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const shapeName = parseShapeArg(args.shape);
-  const { m } = OWNED_SHAPES[shapeName];
+  const { n, m } = OWNED_SHAPES[shapeName];
 
   const paths = ensureCompiled(shapeName);
   // --zkey/--vkey let a caller supply a key from outside this module's own
@@ -152,14 +257,15 @@ async function main() {
     const {
       proof,
       publicSignals,
-      npkFromProof,
+      npkFromWitness,
       npkExpected,
-      nullifierFromProof,
+      nullifierFromWitness,
       nullifierExpected,
     } = await proveAndGetNpk({
       paths,
       zkeyPath,
       poseidon,
+      n,
       m,
       owner: OWNER_A,
       random: RANDOM_A,
@@ -167,9 +273,9 @@ async function main() {
 
     const vkey = JSON.parse(fs.readFileSync(vkeyPath, "utf-8"));
     const verified = await snarkjs.groth16.verify(vkey, publicSignals, proof);
-    const npk_matches_js_poseidon = npkFromProof === npkExpected;
+    const npk_matches_js_poseidon = npkFromWitness === npkExpected;
     const nullifier_matches_js_poseidon =
-      nullifierFromProof === nullifierExpected;
+      nullifierFromWitness === nullifierExpected;
 
     console.log(
       JSON.stringify({
@@ -186,6 +292,7 @@ async function main() {
       paths,
       zkeyPath,
       poseidon,
+      n,
       m,
       owner: OWNER_A,
       random: RANDOM_A,
@@ -194,13 +301,47 @@ async function main() {
       paths,
       zkeyPath,
       poseidon,
+      n,
       m,
       owner: OWNER_B,
       random: RANDOM_A,
     });
 
-    const npk_differs = a.npkFromProof !== b.npkFromProof;
+    const npk_differs = a.npkFromWitness !== b.npkFromWitness;
     console.log(JSON.stringify({ npk_differs }));
+    process.exit(0);
+  }
+
+  if (args.case === "tamper-ownerfield") {
+    const { proof, publicSignals } = await proveAndGetNpk({
+      paths,
+      zkeyPath,
+      poseidon,
+      n,
+      m,
+      owner: OWNER_A,
+      random: RANDOM_A,
+    });
+
+    const vkey = JSON.parse(fs.readFileSync(vkeyPath, "utf-8"));
+    const genuine_verified = await snarkjs.groth16.verify(
+      vkey,
+      publicSignals,
+      proof,
+    );
+
+    // Public signal order is [merkleRoot, boundParamsHash, nullifiers[N],
+    // commitmentsOut[M], ownerField] (TransactOwned.circom's public-signal-
+    // layout note) — ownerField is always the last entry.
+    const tamperedSignals = publicSignals.slice();
+    tamperedSignals[tamperedSignals.length - 1] = OWNER_B;
+    const tampered_verified = await snarkjs.groth16.verify(
+      vkey,
+      tamperedSignals,
+      proof,
+    );
+
+    console.log(JSON.stringify({ genuine_verified, tampered_verified }));
     process.exit(0);
   }
 

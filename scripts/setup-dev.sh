@@ -16,7 +16,7 @@ SHAPES=(
   "2,1" "3,1" "4,1" "5,1" "6,1" "7,1" "8,1"
   "3,2" "4,2" "5,2" "6,2"
   "1,3" "3,3" "4,3"
-  "1,1,1x1_owned" "1,2,1x2_owned" "1,3,1x3_owned"
+  "1,1,1x1_owned" "1,2,1x2_owned" "1,3,1x3_owned" "2,2,2x2_owned"
 )
 
 echo "Running development trusted setup..."

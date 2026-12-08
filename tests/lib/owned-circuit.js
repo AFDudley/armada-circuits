@@ -1,9 +1,9 @@
 /**
  * Shared helpers for exercising the owned Transact circuit shapes
- * (1x1_owned, 1x2_owned, 1x3_owned) from the acceptance-test scripts under
- * tests/ and scripts/. Each helper is self-contained: it compiles or sets
- * up whatever artifact it needs instead of assuming another script ran
- * first, so any one acceptance test can run standalone.
+ * (1x1_owned, 1x2_owned, 1x3_owned, 2x2_owned) from the acceptance-test
+ * scripts under tests/ and scripts/. Each helper is self-contained: it
+ * compiles or sets up whatever artifact it needs instead of assuming
+ * another script ran first, so any one acceptance test can run standalone.
  */
 
 const fs = require("fs");
@@ -19,6 +19,7 @@ const OWNED_SHAPES = {
   "1x1_owned": { n: 1, m: 1 },
   "1x2_owned": { n: 1, m: 2 },
   "1x3_owned": { n: 1, m: 3 },
+  "2x2_owned": { n: 2, m: 2 },
 };
 
 // A dedicated, small powers-of-tau for these test-only setups. Deterministic

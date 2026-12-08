@@ -112,9 +112,11 @@ record("battleship: hit/miss/lying-defender, compile, lint", () => {
   assertEqual(obs.lint_problems, 0, "lint_problems");
 });
 
-// --- Owned Transact shapes (contracts/specs/derived-arx-aa4.spec.json) ---
+// --- Owned Transact shapes (contracts/specs/derived-arx-aa4.spec.json,
+// plus 2x2 added for the production-alignment check: every N+M+3 public-
+// signal shape behaves the same, not just the three arx-aa4 covered) ---
 
-const OWNED_SHAPES = ["1x1", "1x2", "1x3"];
+const OWNED_SHAPES = ["1x1", "1x2", "1x3", "2x2"];
 
 for (const shape of OWNED_SHAPES) {
   const shapeArg = `transact-owned-${shape}`;
@@ -153,6 +155,23 @@ for (const shape of OWNED_SHAPES) {
     );
     assertEqual(obs.npk_differs, true, "npk_differs");
   });
+
+  record(
+    `owned-proof ${shapeArg}: tampered ownerField fails verification`,
+    () => {
+      const obs = lastJson(
+        runNode([
+          "tests/owned-proof.js",
+          "--shape",
+          shapeArg,
+          "--case",
+          "tamper-ownerfield",
+        ]),
+      );
+      assertEqual(obs.genuine_verified, true, "genuine_verified");
+      assertEqual(obs.tampered_verified, false, "tampered_verified");
+    },
+  );
 }
 
 record("owned shapes: no EdDSA signature check", () => {
@@ -168,6 +187,16 @@ record("owned shapes: every public input is constrained", () => {
     "unconstrained_public_inputs",
   );
 });
+
+record(
+  "owned shapes: public signal layout is exactly N+M+3, zero outputs",
+  () => {
+    const obs = lastJson(
+      runNode(["tests/check-owned-public-signal-layout.js"]),
+    );
+    assertEqual(obs.mismatched_shapes.length, 0, "mismatched_shapes");
+  },
+);
 
 // --- Differential tests against captured reference vectors ---
 // diff-test.js judges itself (it exits 1 if any fixture fails); parse its
