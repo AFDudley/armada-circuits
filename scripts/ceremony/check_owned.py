@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Acceptance probe for arx-a36: Phase-2 ceremony for the owned Transact
-shapes (1x1_owned, 1x2_owned, 1x3_owned).
+"""Acceptance probe for arx-a36 / w1-circuits-owned-shapes: Phase-2
+ceremony for the full 32-shape owned Transact matrix (N=1..8 nullifiers
+by M=1..4 commitments; see contracts/specs/derived-arx-213.spec.json).
 
 Drives the real scripts/ceremony/*.sh tooling — the same scripts the plain
 shapes use, no second ceremony kind — against the real pinned Hermez
@@ -34,7 +35,9 @@ BUILD_DIR = ROOT / "build"
 DRY_RUN_DIR = ROOT / ".scratch" / "ceremony-owned-check"
 REAL_CEREMONY_DIR = ROOT / "ceremony"
 
-OWNED_SHAPES = ["1x1_owned", "1x2_owned", "1x3_owned"]
+OWNED_SHAPES = [
+    f"{n}x{m}_owned" for n in range(1, 9) for m in range(1, 5)
+]
 
 # Must match scripts/ceremony/lib.sh exactly — this probe observes the
 # real ceremony, it does not define a second copy of its parameters.

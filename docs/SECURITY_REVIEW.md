@@ -62,6 +62,21 @@ If the same note (same leafIndex) is provided as two separate inputs, the circui
 
 **Risk:** None — the on-chain check is authoritative. If the prover submits a mismatched hash, the verifier rejects it.
 
+**Update (2026-12-08, `ade636f`):** `TransactOwned.circom` — added after this
+review, out of its original scope (see the Scope section above) — gives
+`boundParamsHash` a real, nonzero R1CS coefficient via a circomlib `IsZero`
+gadget (§4 of that file), closing a narrower replay gap specific to the
+contract-owned variant where `ownerField` is not independently
+authenticated by an EdDSA signature the way the keypair-owned variant's
+`boundParamsHash` is (Finding 7/8 below: the EdDSA message hash already
+binds `boundParamsHash` for `Transact.circom`). This does **not** recompute
+or validate the hash's contents — same "Risk: None, on-chain check is
+authoritative" model as this finding — it only forces the field to be
+nonzero, which every real Poseidon-derived hash is. `Transact.circom`
+itself is intentionally left unchanged here (no EdDSA signature covers a
+zero boundParamsHash either, since a zero value is not a real attack
+surface for either variant); no action needed.
+
 ### 4. No Range Check on npkOut (Low)
 
 **Location:** `Transact.circom` lines 52, 104-111

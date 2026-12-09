@@ -16,7 +16,14 @@ SHAPES=(
   "2,1" "3,1" "4,1" "5,1" "6,1" "7,1" "8,1"
   "3,2" "4,2" "5,2" "6,2"
   "1,3" "3,3" "4,3"
-  "1,1,1x1_owned" "1,2,1x2_owned" "1,3,1x3_owned" "2,2,2x2_owned"
+  "1,1,1x1_owned" "1,2,1x2_owned" "1,3,1x3_owned" "1,4,1x4_owned"
+  "2,1,2x1_owned" "2,2,2x2_owned" "2,3,2x3_owned" "2,4,2x4_owned"
+  "3,1,3x1_owned" "3,2,3x2_owned" "3,3,3x3_owned" "3,4,3x4_owned"
+  "4,1,4x1_owned" "4,2,4x2_owned" "4,3,4x3_owned" "4,4,4x4_owned"
+  "5,1,5x1_owned" "5,2,5x2_owned" "5,3,5x3_owned" "5,4,5x4_owned"
+  "6,1,6x1_owned" "6,2,6x2_owned" "6,3,6x3_owned" "6,4,6x4_owned"
+  "7,1,7x1_owned" "7,2,7x2_owned" "7,3,7x3_owned" "7,4,7x4_owned"
+  "8,1,8x1_owned" "8,2,8x2_owned" "8,3,8x3_owned" "8,4,8x4_owned"
 )
 
 echo "Running development trusted setup..."
@@ -24,8 +31,10 @@ echo "Running development trusted setup..."
 mkdir -p "$PTAU_DIR"
 
 # Phase 1: Powers of Tau (shared across all circuits)
-# Power 17 = 2^17 = 131072 constraints max. Covers all 19 shapes.
-# Largest shape (8x4) has ~92.6k constraints.
+# Power 17 = 2^17 = 131072 constraints max. Covers all 51 shapes (19 plain
+# + the full 32-shape owned matrix, N=1..8 nullifiers by M=1..4
+# commitments; see contracts/specs/derived-arx-213.spec.json).
+# Largest shape (8x4_owned) has ~87.7k constraints.
 POT_POWER=17
 POT_FILE="$PTAU_DIR/pot${POT_POWER}_final.ptau"
 

@@ -4,6 +4,7 @@ __pycache__/
 # Throwaway scratch (per-run build dirs, logs, worktrees): never /tmp
 .scratch/
 build/
+release/
 *.zkey
 *.ptau
 *.r1cs

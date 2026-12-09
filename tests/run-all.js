@@ -113,10 +113,16 @@ record("battleship: hit/miss/lying-defender, compile, lint", () => {
 });
 
 // --- Owned Transact shapes (contracts/specs/derived-arx-aa4.spec.json,
-// plus 2x2 added for the production-alignment check: every N+M+3 public-
-// signal shape behaves the same, not just the three arx-aa4 covered) ---
+// derived-arx-213.spec.json: every N+M+3 public-signal shape across the
+// full 8x4 matrix — N=1..8 nullifiers by M=1..4 commitments, 32 shapes —
+// behaves the same, not just the three arx-aa4 covered) ---
 
-const OWNED_SHAPES = ["1x1", "1x2", "1x3", "2x2"];
+const OWNED_SHAPES = [];
+for (let n = 1; n <= 8; n++) {
+  for (let m = 1; m <= 4; m++) {
+    OWNED_SHAPES.push(`${n}x${m}`);
+  }
+}
 
 for (const shape of OWNED_SHAPES) {
   const shapeArg = `transact-owned-${shape}`;
@@ -170,6 +176,22 @@ for (const shape of OWNED_SHAPES) {
       );
       assertEqual(obs.genuine_verified, true, "genuine_verified");
       assertEqual(obs.tampered_verified, false, "tampered_verified");
+    },
+  );
+
+  record(
+    `owned-proof ${shapeArg}: boundParamsHash=0 is rejected at witness generation (TransactOwned.circom §4)`,
+    () => {
+      const obs = lastJson(
+        runNode([
+          "tests/owned-proof.js",
+          "--shape",
+          shapeArg,
+          "--case",
+          "zero-boundparamshash",
+        ]),
+      );
+      assertEqual(obs.rejected, true, "rejected");
     },
   );
 }

@@ -5,6 +5,7 @@
  *   node tests/owned-proof.js --shape transact-owned-1x2 --case base
  *   node tests/owned-proof.js --shape transact-owned-1x2 --case different-owner
  *   node tests/owned-proof.js --shape transact-owned-1x2 --case tamper-ownerfield
+ *   node tests/owned-proof.js --shape transact-owned-1x2 --case zero-boundparamshash
  *   node tests/owned-proof.js --shape transact-owned-1x2 --case base \
  *     --zkey <path> --vkey <path>   # prove against a supplied key instead
  *                                    # of this file's own dev setup
@@ -31,6 +32,11 @@
  * attack: an attacker cannot take someone else's valid transactOwned proof
  * and replay it claiming a different ownerField, because ownerField has a
  * real (nonzero) R1CS coefficient through the npk/nullifier derivations.
+ *
+ * Case "zero-boundparamshash" confirms the §4 IsZero gadget actually
+ * rejects boundParamsHash=0 at witness-generation time (not just asserted
+ * in a comment) — the edge case where an honest-but-unlucky boundParams
+ * hash collides with 0 and the circuit would refuse to prove.
  *
  * Prints exactly one JSON object to stdout; judges nothing itself.
  */
@@ -239,6 +245,41 @@ async function main() {
   const { n, m } = OWNED_SHAPES[shapeName];
 
   const paths = ensureCompiled(shapeName);
+
+  if (args.case === "zero-boundparamshash") {
+    // Edge case for TransactOwned.circom's §4 comment ("A hash essentially
+    // never outputs exactly 0 ... giving boundParamsHash a real, nonzero
+    // R1CS coefficient"): confirms the IsZero gadget actually REJECTS a
+    // witness where boundParamsHash is literally 0 (an honest-but-unlucky
+    // hash collision, or a malformed proof attempt), rather than that
+    // claim being merely asserted in a comment. Needs only the compiled
+    // wasm — no zkey/proving involved.
+    const poseidonForZero = await getPoseidon();
+    const { input } = buildOwnedWitness({
+      poseidon: poseidonForZero,
+      n,
+      m,
+      owner: "123456789012345678901234567890123456789",
+      random: "424242",
+      boundParamsHash: "0",
+    });
+    let rejected = false;
+    let messageMentionsAssert = false;
+    try {
+      await snarkjs.wtns.calculate(input, paths.wasm, { type: "mem" });
+    } catch (err) {
+      rejected = true;
+      messageMentionsAssert = /assert/i.test(err.message || "");
+    }
+    console.log(
+      JSON.stringify({
+        rejected,
+        message_mentions_assert: messageMentionsAssert,
+      }),
+    );
+    process.exit(0);
+  }
+
   // --zkey/--vkey let a caller supply a key from outside this module's own
   // dev setup — e.g. the ceremony check proves against a contributed
   // ceremony zkey, not this file's throwaway test key. Default behavior

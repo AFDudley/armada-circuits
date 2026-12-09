@@ -1,6 +1,7 @@
 /**
- * Shared helpers for exercising the owned Transact circuit shapes
- * (1x1_owned, 1x2_owned, 1x3_owned, 2x2_owned) from the acceptance-test
+ * Shared helpers for exercising the owned Transact circuit shapes — the
+ * full 8x4 matrix (N=1..8 nullifiers by M=1..4 commitments, 32 shapes;
+ * see contracts/specs/derived-arx-213.spec.json) from the acceptance-test
  * scripts under tests/ and scripts/. Each helper is self-contained: it
  * compiles or sets up whatever artifact it needs instead of assuming
  * another script ran first, so any one acceptance test can run standalone.
@@ -19,13 +20,46 @@ const OWNED_SHAPES = {
   "1x1_owned": { n: 1, m: 1 },
   "1x2_owned": { n: 1, m: 2 },
   "1x3_owned": { n: 1, m: 3 },
+  "1x4_owned": { n: 1, m: 4 },
+  "2x1_owned": { n: 2, m: 1 },
   "2x2_owned": { n: 2, m: 2 },
+  "2x3_owned": { n: 2, m: 3 },
+  "2x4_owned": { n: 2, m: 4 },
+  "3x1_owned": { n: 3, m: 1 },
+  "3x2_owned": { n: 3, m: 2 },
+  "3x3_owned": { n: 3, m: 3 },
+  "3x4_owned": { n: 3, m: 4 },
+  "4x1_owned": { n: 4, m: 1 },
+  "4x2_owned": { n: 4, m: 2 },
+  "4x3_owned": { n: 4, m: 3 },
+  "4x4_owned": { n: 4, m: 4 },
+  "5x1_owned": { n: 5, m: 1 },
+  "5x2_owned": { n: 5, m: 2 },
+  "5x3_owned": { n: 5, m: 3 },
+  "5x4_owned": { n: 5, m: 4 },
+  "6x1_owned": { n: 6, m: 1 },
+  "6x2_owned": { n: 6, m: 2 },
+  "6x3_owned": { n: 6, m: 3 },
+  "6x4_owned": { n: 6, m: 4 },
+  "7x1_owned": { n: 7, m: 1 },
+  "7x2_owned": { n: 7, m: 2 },
+  "7x3_owned": { n: 7, m: 3 },
+  "7x4_owned": { n: 7, m: 4 },
+  "8x1_owned": { n: 8, m: 1 },
+  "8x2_owned": { n: 8, m: 2 },
+  "8x3_owned": { n: 8, m: 3 },
+  "8x4_owned": { n: 8, m: 4 },
 };
 
-// A dedicated, small powers-of-tau for these test-only setups. Deterministic
-// entropy: this key is for exercising the circuit shape in tests, never for
-// a deployed verifier (see scripts/setup-dev.sh for that warning in full).
-const TEST_PTAU_POWER = 15;
+// A dedicated powers-of-tau for these test-only setups, at the SAME power
+// (17) as the real pinned ceremony ptau (scripts/ceremony/lib.sh,
+// scripts/setup-dev.sh) — the largest owned shape (8x4_owned, ~87.7k
+// constraints) exceeds a power-15 ptau's 32768-constraint capacity, so a
+// smaller test ptau can no longer cover the full matrix. Deterministic
+// entropy: this key is for exercising the circuit shape in tests, never
+// for a deployed verifier (see scripts/setup-dev.sh for that warning in
+// full).
+const TEST_PTAU_POWER = 17;
 
 function parseShapeArg(arg) {
   const match = /^transact-owned-(\d+)x(\d+)$/.exec(arg || "");
