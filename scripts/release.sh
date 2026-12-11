@@ -11,7 +11,7 @@
 # armada-sdk's `verifyArtifactIntegrity`/`VerifiedArtifactSource` consume.
 #
 # Usage:
-#   scripts/release.sh [--source dev|ceremony] [--version <tag>] [--out-dir <dir>]
+#   scripts/release.sh [--source dev|ceremony] [--version <tag>] [--out-dir <dir>] [--include-plain]
 #
 #   --source dev       (default) read zkey/vkey from build/<shape>/ as
 #                      written by scripts/setup-dev.sh — an UNSAFE
@@ -24,6 +24,11 @@
 #   --version <tag>    release tag embedded in the output paths and
 #                      manifest (default: dev build date, YYYYMMDD-HHMMSS).
 #   --out-dir <dir>    where to write the release (default: release/).
+#   --include-plain    also package every built plain Transact shape
+#                      (build/<n>x<m>/) alongside the 32 owned shapes,
+#                      into one combined release + manifest, and name the
+#                      tarball armada-circuits-full-<version>.tar.gz
+#                      instead of armada-circuits-owned-<version>.tar.gz.
 #
 # Outputs (never committed — release/ is gitignored, same convention as
 # build/ and the real ceremony zkeys):
@@ -32,6 +37,7 @@
 #   <out-dir>/<version>/<shape>/vkey.json
 #   <out-dir>/<version>/manifest.json
 #   <out-dir>/armada-circuits-owned-<version>.tar.gz  (+ its sha256 printed)
+#   (armada-circuits-full-<version>.tar.gz with --include-plain)
 
 set -euo pipefail
 
@@ -42,12 +48,14 @@ BUILD_DIR="$ROOT/build"
 SOURCE="dev"
 VERSION=""
 OUT_DIR="$ROOT/release"
+INCLUDE_PLAIN=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --source) SOURCE="${2:?missing value for --source}"; shift 2 ;;
     --version) VERSION="${2:?missing value for --version}"; shift 2 ;;
     --out-dir) OUT_DIR="${2:?missing value for --out-dir}"; shift 2 ;;
+    --include-plain) INCLUDE_PLAIN=1; shift 1 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -65,6 +73,18 @@ log() { echo "[release] $*" >&2; }
 sha256() { shasum -a 256 "$1" | awk '{print $1}'; }
 
 SHAPES=()
+if [ "$INCLUDE_PLAIN" -eq 1 ]; then
+  for n in 1 2 3 4 5 6 7 8; do
+    for m in 1 2 3 4; do
+      shape="${n}x${m}"
+      if [ -f "$BUILD_DIR/$shape/main_${shape}_js/main_${shape}.wasm" ] \
+        && [ -f "$BUILD_DIR/$shape/final.zkey" ] \
+        && [ -f "$BUILD_DIR/$shape/vkey.json" ]; then
+        SHAPES+=("$shape")
+      fi
+    done
+  done
+fi
 for n in 1 2 3 4 5 6 7 8; do
   for m in 1 2 3 4; do
     SHAPES+=("${n}x${m}_owned")
@@ -137,7 +157,11 @@ fi
 log ""
 log "Manifest written: $RELEASE_ROOT/manifest.json (${#MANIFEST_ENTRIES[@]} shapes, $missing skipped)"
 
-TARBALL="$OUT_DIR/armada-circuits-owned-${VERSION}.tar.gz"
+if [ "$INCLUDE_PLAIN" -eq 1 ]; then
+  TARBALL="$OUT_DIR/armada-circuits-full-${VERSION}.tar.gz"
+else
+  TARBALL="$OUT_DIR/armada-circuits-owned-${VERSION}.tar.gz"
+fi
 tar -czf "$TARBALL" -C "$RELEASE_ROOT" .
 TARBALL_SHA="$(sha256 "$TARBALL")"
 
